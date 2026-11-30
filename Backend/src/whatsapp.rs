@@ -136,7 +136,6 @@ pub async fn request_otp_handler(
                 }))
                 .send()
                 .await;
-            crate::security::schedule_temp_file_cleanup(host_path);
         }
     }
 
@@ -288,7 +287,6 @@ pub async fn send_direct_message(
                     }))
                     .send()
                     .await;
-                crate::security::schedule_temp_file_cleanup(host_path);
             }
         }
     }

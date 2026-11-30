@@ -1214,9 +1214,6 @@ pub async fn chat_handler(
                             if wa_res.map(|r| r.status().is_success()).unwrap_or(false) {
                                 final_lines.push(format!("✓ Voice note sent to WhatsApp (+{})", num));
                             }
-                            if converted {
-                                crate::security::schedule_temp_file_cleanup(ogg_host);
-                            }
                         }
                     }
                 }
