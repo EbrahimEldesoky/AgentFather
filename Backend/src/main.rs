@@ -80,6 +80,7 @@ async fn main() {
         )
         .route("/internal/tts", post(key_pool::internal_tts_handler))
         .route("/internal/keys/status", get(key_pool::key_pool_status_handler))
+        .route("/internal/whatsapp/send", post(whatsapp::internal_send_handler))
         // Static assets & SPA
         .nest_service("/brand-assets", ServeDir::new(&assets_dir))
         .nest_service("/media-audio", ServeDir::new("/app/hermes_data/audio"))

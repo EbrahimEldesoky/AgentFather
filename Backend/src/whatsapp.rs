@@ -221,3 +221,98 @@ pub async fn verify_otp_handler(
         })),
     )
 }
+
+fn normalize_freeform_phone(raw: &str) -> Option<String> {
+    let mut digits: String = raw.chars().filter(|c| c.is_ascii_digit()).collect();
+    if digits.starts_with("00") && digits.len() > 4 {
+        digits = digits[2..].to_string();
+    }
+    if digits.len() == 11 && digits.starts_with("01") {
+        digits = format!("2{}", digits);
+    }
+    if digits.len() < 8 {
+        return None;
+    }
+    Some(digits)
+}
+
+pub async fn send_direct_message(
+    state: &AppState,
+    phone: &str,
+    message: &str,
+    voice: bool,
+) -> Result<String, String> {
+    let Some(full_digits) = normalize_freeform_phone(phone) else {
+        return Err("Invalid phone number (must include country code or valid mobile digits)".to_string());
+    };
+    let chat_id = format!("{}@s.whatsapp.net", full_digits);
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let send_res = client
+        .post(format!("{}/send", bridge_url()))
+        .bearer_auth(bridge_token())
+        .json(&json!({
+            "chatId": chat_id,
+            "message": message
+        }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if !send_res.status().is_success() {
+        let body = send_res.text().await.unwrap_or_default();
+        return Err(if body.is_empty() {
+            "WhatsApp bridge failed to send message".to_string()
+        } else {
+            body
+        });
+    }
+
+    if voice && !message.trim().is_empty() {
+        let file_name = format!("msg_{}.ogg", Uuid::new_v4());
+        let host_path = audio_host_dir().join(&file_name);
+        let container_path = format!("/opt/data/audio/{}", file_name);
+        if let Ok(bytes) = state.key_pool.generate_tts_ogg_bytes(message).await {
+            if std::fs::write(&host_path, bytes).is_ok() {
+                let _ = client
+                    .post(format!("{}/send-media", bridge_url()))
+                    .bearer_auth(bridge_token())
+                    .json(&json!({
+                        "chatId": chat_id,
+                        "filePath": container_path,
+                        "mediaType": "audio"
+                    }))
+                    .send()
+                    .await;
+            }
+        }
+    }
+
+    Ok(format!("+{}", full_digits))
+}
+
+#[derive(Deserialize)]
+pub struct InternalSendReq {
+    pub phone: String,
+    pub message: String,
+    pub voice: Option<bool>,
+}
+
+pub async fn internal_send_handler(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<InternalSendReq>,
+) -> impl IntoResponse {
+    match send_direct_message(&state, &req.phone, &req.message, req.voice.unwrap_or(false)).await {
+        Ok(sent_to) => (
+            StatusCode::OK,
+            Json(json!({ "ok": true, "sent_to": sent_to })),
+        ),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": e })),
+        ),
+    }
+}
